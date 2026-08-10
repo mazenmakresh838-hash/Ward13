@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>WARD 13 — First Person</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#eee;font-family:system-ui,Tahoma,sans-serif;touch-action:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;background:#111}
+#ui{position:fixed;inset:0;pointer-events:none}
+#top{position:absolute;top:max(12px,env(safe-area-inset-top));left:14px;right:14px;display:flex;justify-content:space-between;font-size:13px;text-shadow:0 2px 5px #000;z-index:3}
+#title{font-weight:900;letter-spacing:4px}
+#status{text-align:left;color:#bbb;line-height:1.45}
+#cross{position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#eee;opacity:.7;transform:translate(-50%,-50%)}
+#msg{position:absolute;top:18%;left:50%;transform:translateX(-50%);padding:9px 16px;background:#000b;border:1px solid #555;border-radius:4px;opacity:0;transition:.2s;text-align:center;white-space:nowrap}
+#joy{position:absolute;left:22px;bottom:26px;width:132px;height:132px;border:2px solid #ffffff32;border-radius:50%;background:#ffffff0b;pointer-events:auto}
+#knob{position:absolute;left:37px;top:37px;width:58px;height:58px;border-radius:50%;background:#ffffff25;border:2px solid #ffffff45}
+.btn{position:absolute;width:66px;height:66px;border-radius:50%;border:1px solid #ffffff42;background:#0b0d10c9;color:#fff;font-weight:800;pointer-events:auto}
+#run{right:24px;bottom:25px}
+#act{right:105px;bottom:102px}
+#light{right:24px;bottom:108px}
+#look{position:absolute;right:0;top:16%;width:58%;height:68%;pointer-events:auto}
+#desktop{display:none;position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font-size:11px;color:#999}
+#start,#end{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at center,#1a2026,#020304 75%)}
+.card{width:min(560px,94vw);padding:30px 23px;text-align:center;background:#080a0ceF;border:1px solid #333;box-shadow:0 0 80px #000}
+h1{font-size:42px;letter-spacing:7px;margin:0 0 4px}
+.sub{color:#999;margin-bottom:18px}
+.card p{color:#ccc;line-height:1.8}
+.startBtn{border:0;background:#eee;color:#111;padding:14px 30px;font-weight:900;font-size:16px;margin-top:8px}
+.tip{font-size:12px!important;color:#777!important}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="ui">
+  <div id="top"><div id="title">WARD 13</div><div id="status"></div></div>
+  <div id="cross"></div><div id="msg"></div>
+  <div id="joy"><div id="knob"></div></div>
+  <button class="btn" id="run">ركض</button>
+  <button class="btn" id="act">تفاعل</button>
+  <button class="btn" id="light">كشاف</button>
+  <div id="look"></div>
+  <div id="desktop">WASD للحركة • الماوس للنظر • E للتفاعل • Shift للركض • F للكشاف</div>
+</div>
+
+<div id="start"><div class="card">
+  <h1>WARD 13</h1>
+  <div class="sub">نسخة منظور أول</div>
+  <p>هذه المرة أنت <b>داخل</b> المستشفى، وليس فوقه.<br>
+  تحرك بالمقبض الأيسر، واسحب يمين الشاشة للنظر. ابحث عن البطاقة والفيوزين، ثم أصل إلى المصعد.</p>
+  <p><b>الوحش يراقب أسلوبك.</b> إذا كررت نفس الممر، سيبدأ بالبحث فيه. وإذا اعتمدت على الركض، سيصبح أسرع في تعقبك.</p>
+  <button class="startBtn" id="startBtn">دخول المستشفى</button>
+  <p class="tip">الأفضل تشغيلها بوضع ملء الشاشة على الجوال.</p>
+</div></div>
+
+<div id="end" style="display:none"><div class="card">
+  <h1 id="endH"></h1><p id="endP"></p><button class="startBtn" onclick="location.reload()">إعادة</button>
+</div></div>
+
+<script>
+const canvas=document.getElementById('view'),ctx=canvas.getContext('2d',{alpha:false});
+let W=innerWidth,H=innerHeight,D=1;
+function resize(){D=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;canvas.width=Math.floor(W*D);canvas.height=Math.floor(H*D);ctx.setTransform(D,0,0,D,0,0)} addEventListener('resize',resize);resize();
+
+const map=[
+"########################",
+"#..........#...........#",
+"#.######...#...#####...#",
+"#.#....#...#...#...#...#",
+"#.#.##.#.......#...#...#",
+"#...##.#####.###.###...#",
+"###.....#.........#....#",
+"#.......#.#####...#....#",
+"#.#####.#.#...#...####.#",
+"#.#.....#.#...#........#",
+"#.#.#####.###.########.#",
+"#.#....................#",
+"#.####################.#",
+"#......................#",
+"########################"
+];
+const MW=map[0].length,MH=map.length,T=1;
+const player={x:2.5,y:1.5,a:0,pitch:0,stamina:1,flash:true};
+const monster={x:20.5,y:13.2,state:'patrol',speed:.95,lastSeen:0};
+const items={card:{x:5.5,y:3.5,got:false},fuse:{x:16.5,y:4.5,got:false},exit:{x:21.5,y:11.5}};
+const doors=[
+ {x:11,y:5,open:false},
+ {x:9,y:8,open:false},
+ {x:15,y:10,open:false},
+ {x:12,y:13,open:false}
+];
+const brain={seen:{},runs:0,adapt:0};
+let started=false,dead=false,exitPowered=false,msgTimer=0,noise=0;
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+
+function isDoor(gx,gy){return doors.find(d=>d.x===gx&&d.y===gy)}
+function solid(x,y){
+ let gx=Math.floor(x),gy=Math.floor(y);
+ if(gx<0||gy<0||gx>=MW||gy>=MH)return true;
+ if(map[gy][gx]==='#')return true;
+ const d=isDoor(gx,gy); return d?!d.open:false;
+}
+function collides(x,y,r=.18){return solid(x-r,y-r)||solid(x+r,y-r)||solid(x-r,y+r)||solid(x+r,y+r)}
+function move(x,y,dx,dy){
+ if(!collides(x+dx,y))x+=dx;
+ if(!collides(x,y+dy))y+=dy;
+ return [x,y];
+}
+function d2(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function say(t,ms=1700){const e=document.getElementById('msg');e.textContent=t;e.style.opacity=1;msgTimer=ms}
+function endGame(h,p){dead=true;document.getElementById('endH').textContent=h;document.getElementById('endP').textContent=p;document.getElementById('end').style.display='flex';vibrate(150)}
+function vibrate(n){navigator.vibrate?.(n)}
+let audio;
+function sound(freq,dur=.08,vol=.025,type='sine'){
+ try{audio??=new AudioContext();let o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.value=vol;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur)}catch{}
+}
+function stepSound(){sound(75+Math.random()*20,.045,.012,'triangle')}
+
+function interact(){
+ let gx=Math.floor(player.x),gy=Math.floor(player.y);
+ if(!items.card.got && Math.hypot(player.x-items.card.x,player.y-items.card.y)<.8){items.card.got=true;say("بطاقة الطبيب — الجناح الشرقي.");sound(660,.15,.04)}
+ if(!items.fuse.got && Math.hypot(player.x-items.fuse.x,player.y-items.fuse.y)<.8 && items.card.got){items.fuse.got=true;exitPowered=true;say("الفيوزات تعمل. المصعد أصبح متاحًا.");sound(820,.18,.04)}
+ for(const d of doors){
+   if(Math.hypot(player.x-(d.x+.5),player.y-(d.y+.5))<1.0){
+     d.open=!d.open;say(d.open?"الباب انفتح.":"أغلقت الباب.");sound(d.open?420:180,.08,.025);
+   }
+ }
+ if(exitPowered && Math.hypot(player.x-items.exit.x,player.y-items.exit.y)<1.1){
+   endGame("المصعد","خرجت من WARD 13... لكن تسجيلات المراقبة كانت تعرف طريقك.");
+ }
+}
+function forwardRay(max=2.0){
+ let sx=Math.cos(player.a),sy=Math.sin(player.a);
+ for(let r=.1;r<max;r+=.06){
+  let x=player.x+sx*r,y=player.y+sy*r;
+  if(solid(x,y))return {x,y,d:r,gx:Math.floor(x),gy:Math.floor(y)};
+ }
+ return null;
+}
+
+// Small BFS: monster doesn't teleport; it chooses a route through the hospital.
+function neighbors(gx,gy){
+ const a=[];
+ for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+  const x=gx+dx,y=gy+dy;
+  if(!solid(x+.5,y+.5))a.push([x,y]);
+ }
+ return a;
+}
+function nextStep(sx,sy,tx,ty){
+ const q=[[sx,sy]],prev=new Map(),seen=new Set([sx+","+sy]);
+ while(q.length){
+  const [x,y]=q.shift();
+  if(x===tx&&y===ty)break;
+  for(const [nx,ny] of neighbors(x,y)){
+   const k=nx+","+ny;if(!seen.has(k)){seen.add(k);prev.set(k,x+","+y);q.push([nx,ny])}
+  }
+ }
+ let cur=tx+","+ty;if(!seen.has(cur))return [sx,sy];
+ let chain=[];
+ while(cur!==sx+","+sy){chain.push(cur);cur=prev.get(cur);if(!cur)break}
+ if(!chain.length)return [sx,sy];
+ const s=chain[chain.length-1].split(",").map(Number);return s;
+}
+function learn(dt){
+ const k=Math.floor(player.x)+","+Math.floor(player.y);
+ brain.seen[k]=(brain.seen[k]||0)+dt;
+ if(runOn)brain.runs+=dt;
+ const cells=Object.keys(brain.seen).length;
+ brain.adapt=Math.min(100,Math.floor(cells/30*45+brain.runs/18*55));
+}
+let monsterTick=0;
+function monsterAI(dt){
+ const dist=d2(player,monster);
+ if(dist<2.2 || (runOn&&dist<4.5)){monster.state='hunt';monster.lastSeen=2.5}
+ else monster.lastSeen=Math.max(0,monster.lastSeen-dt);
+ if(monster.state==='hunt' && monster.lastSeen<=0 && dist>5)monster.state='search';
+ if(monster.state==='search' && dist<3)monster.state='hunt';
+ let tx=Math.floor(player.x),ty=Math.floor(player.y);
+ if(monster.state==='search' && brain.adapt>35){
+  let best=null,bv=0;
+  for(const [k,v] of Object.entries(brain.seen))if(v>bv){bv=v;best=k}
+  if(best)[tx,ty]=best.split(",").map(Number);
+ }
+ let sx=Math.floor(monster.x),sy=Math.floor(monster.y);
+ const [nx,ny]=nextStep(sx,sy,tx,ty);
+ let dx=(nx+.5)-monster.x,dy=(ny+.5)-monster.y,l=Math.hypot(dx,dy)||1;
+ let sp=monster.speed*(monster.state==='hunt'?(1+brain.adapt*.004):.55);
+ monster.x+=dx/l*sp*dt;monster.y+=dy/l*sp*dt;
+ if(dist<.48)endGame("أمسك بك","الوحش تعلم أنك تكرر نفس الطريق. في المحاولة القادمة غيّر مسارك.");
+}
+
+// Touch controls
+const joy=document.getElementById('joy'),knob=document.getElementById('knob');
+let jx=0,jy=0,jactive=false;
+function joyMove(e){
+ const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+ let dx=e.clientX-cx,dy=e.clientY-cy,m=Math.min(Math.hypot(dx,dy),48),a=Math.atan2(dy,dx);
+ jx=Math.cos(a)*m/48;jy=Math.sin(a)*m/48;knob.style.transform=`translate(${Math.cos(a)*m}px,${Math.sin(a)*m}px)`;
+}
+joy.onpointerdown=e=>{jactive=true;joy.setPointerCapture(e.pointerId);joyMove(e)}
+joy.onpointermove=e=>{if(jactive)joyMove(e)}
+joy.onpointerup=joy.onpointercancel=()=>{jactive=false;jx=jy=0;knob.style.transform=''};
+
+let runOn=false;
+const runBtn=document.getElementById('run');
+runBtn.onpointerdown=()=>runOn=true;runBtn.onpointerup=runBtn.onpointercancel=()=>runOn=false;
+document.getElementById('act').onpointerdown=interact;
+document.getElementById('light').onpointerdown=()=>{player.flash=!player.flash;say(player.flash?"الكشاف يعمل":"الكشاف مطفأ",650);sound(player.flash?900:160,.08,.02)};
+
+const look=document.getElementById('look');let lookOn=false,lastX=0,lastY=0;
+look.onpointerdown=e=>{lookOn=true;lastX=e.clientX;lastY=e.clientY;look.setPointerCapture(e.pointerId)}
+look.onpointermove=e=>{if(lookOn){player.a+=(e.clientX-lastX)*.008;player.pitch+=(e.clientY-lastY)*.004;player.pitch=Math.max(-.28,Math.min(.28,player.pitch));lastX=e.clientX;lastY=e.clientY}}
+look.onpointerup=look.onpointercancel=()=>lookOn=false;
+
+// Desktop mouse
+canvas.addEventListener('click',()=>{if(started && canvas.requestPointerLock)canvas.requestPointerLock().catch?.(()=>{})});
+document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas)player.a+=e.movementX*.0025});
+
+function update(dt){
+ if(!started||dead)return;
+ let sx=(jx||0),sy=(jy||0);
+ if(keys.w)sy=-1;if(keys.s)sy=1;if(keys.a)sx=-1;if(keys.d)sx=1;
+ const moving=Math.hypot(sx,sy)>0.08;
+ let sprint=(runOn||keys.shift)&&moving&&player.stamina>0;
+ const sp=sprint?2.45:1.45;
+ if(sprint)player.stamina=Math.max(0,player.stamina-dt*.42);else player.stamina=Math.min(1,player.stamina+dt*.24);
+ const len=Math.hypot(sx,sy)||1;sx/=len;sy/=len;
+ let dx=(Math.cos(player.a)*sy+Math.cos(player.a+Math.PI/2)*sx)*sp*dt;
+ let dy=(Math.sin(player.a)*sy+Math.sin(player.a+Math.PI/2)*sx)*sp*dt;
+ [player.x,player.y]=move(player.x,player.y,dx,dy);
+ if(moving && Math.random()<dt*(sprint?5:2.2))stepSound();
+ noise=Math.max(0,noise-dt*.7)+(sprint?dt*1.5:dt*.15);
+ learn(dt);monsterAI(dt);
+ if(msgTimer>0){msgTimer-=dt*1000;if(msgTimer<=0)document.getElementById('msg').style.opacity=0}
+ document.getElementById('status').innerHTML=`التكيف ${brain.adapt}%<br>بطاقة ${items.card.got?'✓':'—'} • فيوز ${items.fuse.got?'✓':'—'} • طاقة ${Math.round(player.stamina*100)}%`;
+}
+
+function wallColor(gx,gy,side,dist){
+ const v=Math.max(.12,1-dist/11)*(side?.72:1);
+ let base=(map[gy]?.[gx]==='#')?'#667078':'#8b7168';
+ // Canvas cannot shade a CSS color easily, so use grayscale overlay after drawing.
+ return base;
+}
+function render(){
+ // Sky and floor
+ ctx.fillStyle='#151a1f';ctx.fillRect(0,0,W,H/2+player.pitch*H);
+ ctx.fillStyle='#24211f';ctx.fillRect(0,H/2+player.pitch*H,W,H/2);
+ const fov=Math.PI/3, rays=Math.min(520,Math.floor(W*.8));
+ const strip=W/rays;
+ for(let i=0;i<rays;i++){
+  const cam=(i/rays-.5)*2;
+  const angle=player.a+Math.atan(cam*Math.tan(fov/2));
+  const rx=Math.cos(angle),ry=Math.sin(angle);
+  let mapX=Math.floor(player.x),mapY=Math.floor(player.y);
+  let ddx=Math.abs(1/(rx||1e-9)),ddy=Math.abs(1/(ry||1e-9));
+  let stepX,stepY,sideX,sideY;
+  if(rx<0){stepX=-1;sideX=(player.x-mapX)*ddx}else{stepX=1;sideX=(mapX+1-player.x)*ddx}
+  if(ry<0){stepY=-1;sideY=(player.y-mapY)*ddy}else{stepY=1;sideY=(mapY+1-player.y)*ddy}
+  let hit=false,side=0;
+  for(let n=0;n<32&&!hit;n++){
+   if(sideX<sideY){sideX+=ddx;mapX+=stepX;side=0}else{sideY+=ddy;mapY+=stepY;side=1}
+   if(mapY<0||mapY>=MH||mapX<0||mapX>=MW){hit=true;break}
+   if(map[mapY][mapX]==='#'||(isDoor(mapX,mapY)&&!isDoor(mapX,mapY).open))hit=true;
+  }
+  let perp=side===0?sideX-ddx:sideY-ddy;
+  perp=Math.max(.05,perp*Math.cos(angle-player.a));
+  const wallH=Math.min(H*1.8,H/perp);
+  const horizon=H/2+player.pitch*H;
+  let top=horizon-wallH/2,bot=horizon+wallH/2;
+  let light=player.flash?Math.max(.22,1-perp/10):Math.max(.08,.42-perp/14);
+  if(side)light*=.72;
+  ctx.fillStyle=`rgb(${Math.floor(82*light+18)},${Math.floor(92*light+20)},${Math.floor(98*light+23)})`;
+  ctx.fillRect(i*strip,top,strip+1,wallH);
+ }
+ // Draw important sprites after walls: crude billboard projection
+ drawSprite(items.card.x,items.card.y,'card','#e4c85b',.22);
+ drawSprite(items.fuse.x,items.fuse.y,'fuse','#b7d5e7',.3);
+ if(exitPowered)drawSprite(items.exit.x,items.exit.y,'EXIT','#86b98d',.55);
+ drawMonster();
+ // flashlight vignette
+ const vg=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.18,W/2,H/2,Math.max(W,H)*.72);
+ vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.65)');
+ ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+}
+function project(x,y){
+ const dx=x-player.x,dy=y-player.y,dist=Math.hypot(dx,dy),ang=Math.atan2(dy,dx)-player.a;
+ let a=ang;while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;
+ if(Math.abs(a)>Math.PI/3)return null;
+ const z=dist*Math.cos(a);if(z<.15)return null;
+ return {x:W/2+Math.tan(a)*W/(2*Math.tan(Math.PI/6)),z};
+}
+function drawSprite(x,y,type,color,size){
+ const q=project(x,y);if(!q)return;
+ const h=Math.min(H*1.2,H*size/q.z),w=h*.6,yy=H/2+player.pitch*H-h*.5;
+ ctx.fillStyle=color;ctx.fillRect(q.x-w/2,yy,w,h);
+ if(type==='card'){ctx.fillStyle='#222';ctx.fillRect(q.x-w*.25,yy+h*.18,w*.5,h*.08)}
+ if(type==='EXIT'){ctx.fillStyle='#d9eadc';ctx.font=Math.max(10,h*.18)+'px system-ui';ctx.textAlign='center';ctx.fillText('EXIT',q.x,yy+h*.5)}
+}
+function drawMonster(){
+ const q=project(monster.x,monster.y);if(!q)return;
+ const h=Math.min(H*1.35,H*.8/q.z),w=h*.42,yy=H/2+player.pitch*H-h*.5;
+ ctx.fillStyle='rgba(10,10,12,.96)';ctx.fillRect(q.x-w/2,yy,w,h);
+ ctx.fillStyle='#dfe8e5';ctx.shadowBlur=12;ctx.shadowColor='#fff';
+ ctx.beginPath();ctx.arc(q.x-w*.18,yy+h*.26,Math.max(2,h*.035),0,7);ctx.arc(q.x+w*.18,yy+h*.26,Math.max(2,h*.035),0,7);ctx.fill();ctx.shadowBlur=0;
+}
+
+let last=0;
+function loop(t){let dt=Math.min(.035,(t-last)/1000||.016);last=t;update(dt);render();requestAnimationFrame(loop)}
+document.getElementById('startBtn').onclick=async()=>{
+ started=true;document.getElementById('start').style.display='none';say("الممر الأول هادئ... أكثر من اللازم.",2500);
+ try{audio=new AudioContext();await audio.resume()}catch{}
+ if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch?.(()=>{});
+ requestAnimationFrame(loop);
+};
+</script>
+</body>
+</html>
